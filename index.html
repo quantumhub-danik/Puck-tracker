@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1523">
+  <meta name="description" content="Отслеживание шайбы, траектории и примерной скорости по камере телефона.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>PuckTrack — шайба</title>
+  <style>
+    :root { color-scheme: dark; --bg:#08111d; --panel:#101e2e; --panel2:#15263a; --line:#263c55; --text:#eef6ff; --muted:#9db0c5; --cyan:#53d7ed; --green:#68e0ad; --orange:#ffc16b; }
+    * { box-sizing:border-box; }
+    body { margin:0; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); background:radial-gradient(1000px 500px at 50% -140px,#18324d 0%,var(--bg) 65%); color:var(--text); font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+    .app { max-width:900px; margin:0 auto; padding:16px 14px 28px; }
+    header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .brand { display:flex; align-items:center; gap:10px; }
+    .logo { width:40px; height:40px; border-radius:13px; display:grid; place-items:center; background:linear-gradient(145deg,#235b78,#122b42); border:1px solid #3b7893; font-size:21px; }
+    h1 { font-size:20px; line-height:1.1; margin:0; letter-spacing:.2px; }
+    .sub { color:var(--muted); font-size:12px; margin-top:3px; }
+    .status { border:1px solid var(--line); background:#102236; border-radius:999px; padding:6px 10px; font-size:12px; color:var(--muted); white-space:nowrap; }
+    .status.live { color:var(--green); border-color:#286b5a; }
+    .stage-wrap { position:relative; background:#050b12; border:1px solid #2b4159; border-radius:18px; overflow:hidden; box-shadow:0 14px 40px #0006; }
+    .stage { position:relative; width:100%; aspect-ratio:16/9; min-height:190px; background:linear-gradient(135deg,#1c2e3d,#0d1722); }
+    video { display:none; }
+    #view { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+    .stage-empty { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); pointer-events:none; }
+    .stage-empty .big { font-size:42px; margin-bottom:8px; }
+    .stage-empty strong { color:var(--text); font-size:15px; }
+    .stage-empty span { max-width:300px; font-size:12px; margin-top:5px; }
+    .overlay-chip { position:absolute; left:10px; top:10px; border-radius:9px; background:#07111dcc; border:1px solid #52677b88; padding:5px 8px; color:#d5e3f0; font-size:11px; pointer-events:none; }
+    .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin:12px 0; }
+    .stat { background:linear-gradient(145deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:14px; padding:11px 12px; min-width:0; }
+    .stat label { display:block; color:var(--muted); font-size:11px; margin-bottom:3px; }
+    .stat strong { font-size:clamp(19px,5vw,26px); font-weight:750; letter-spacing:-.5px; white-space:nowrap; }
+    .stat small { color:var(--muted); font-size:10px; margin-left:3px; }
+    .panel { background:linear-gradient(145deg,#122236,#0e1b2a); border:1px solid var(--line); border-radius:16px; padding:13px; margin-top:11px; }
+    .panel-title { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; }
+    .panel-title strong { font-size:14px; }
+    .hint { color:var(--muted); font-size:11px; }
+    .buttons { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    button { border:1px solid var(--line); border-radius:12px; padding:12px 11px; background:#1b3046; color:var(--text); font:600 13px system-ui,sans-serif; cursor:pointer; min-height:44px; }
+    button:active { transform:translateY(1px); }
+    button.primary { background:linear-gradient(135deg,#16718b,#14506a); border-color:#328ca5; }
+    button.warning { background:#392c21; border-color:#735337; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    select { width:100%; border:1px solid var(--line); background:#081421; color:var(--text); border-radius:10px; padding:11px 10px; font:600 14px system-ui,sans-serif; }
+    .fps-row { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+    .fps-value { border:1px solid var(--line); background:#081421; border-radius:10px; padding:10px; min-height:42px; font-weight:700; }
+    .cal-row { display:flex; align-items:end; gap:9px; flex-wrap:wrap; }
+    .field { display:flex; flex-direction:column; gap:5px; flex:1; min-width:140px; }
+    .field label { color:var(--muted); font-size:11px; }
+    input[type=number] { width:100%; border:1px solid var(--line); background:#081421; color:var(--text); border-radius:10px; padding:10px; font:600 14px system-ui,sans-serif; }
+    .cal-status { margin-top:9px; color:var(--muted); font-size:12px; min-height:17px; }
+    .mini { display:none; }
+    .mini.show { display:block; }
+    .mini-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(110px,.8fr); gap:12px; align-items:center; }
+    #miniCanvas { width:100%; height:104px; background:#091522; border:1px solid #243c53; border-radius:11px; display:block; }
+    .mini-metrics { display:grid; gap:7px; }
+    .mini-metrics div { display:flex; flex-direction:column; }
+    .mini-metrics span { font-size:10px; color:var(--muted); }
+    .mini-metrics b { font-size:15px; }
+    .note { color:var(--muted); font-size:11px; line-height:1.5; }
+    .note b { color:#dbe9f5; }
+    .bottom { text-align:center; color:#758ba2; font-size:10px; margin:16px 4px 0; }
+    @media (max-width:480px) { .app{padding-left:11px;padding-right:11px} .stats{gap:6px}.stat{padding:9px 8px}.mini-grid{grid-template-columns:1fr}.mini-metrics{grid-template-columns:repeat(3,1fr)} .mini-metrics b{font-size:13px} }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <div class="brand"><div class="logo">🏒</div><div><h1>PuckTrack</h1><div class="sub">Траектория и скорость шайбы</div></div></div>
+      <div id="status" class="status">Камера выключена</div>
+    </header>
+
+    <section class="stage-wrap">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="view"></canvas>
+        <div class="stage-empty" id="empty"><div class="big">📷</div><strong>Включи камеру</strong><span>Поставь телефон неподвижно так, чтобы была видна площадка и шайба.</span></div>
+        <div class="overlay-chip" id="overlayChip">ОЖИДАНИЕ КАМЕРЫ</div>
+      </div>
+    </section>
+
+    <section class="stats">
+      <div class="stat"><label>Текущая скорость</label><strong id="speed">—</strong><small id="speedUnit">км/ч</small></div>
+      <div class="stat"><label>Пиковая скорость</label><strong id="peak">—</strong><small id="peakUnit">км/ч</small></div>
+      <div class="stat"><label>Путь шайбы</label><strong id="distance">—</strong><small id="distanceUnit">м</small></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title"><strong>Управление</strong><span class="hint">Автоотслеживание</span></div>
+      <div class="buttons">
+        <button class="primary" id="cameraBtn">▶ Включить камеру</button>
+        <button id="clearBtn">↺ Очистить путь</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title"><strong>Частота кадров камеры</strong><span class="hint">Запрос к камере</span></div>
+      <div class="fps-row">
+        <div class="field"><label for="fpsSelect">Желаемая частота</label>
+          <select id="fpsSelect"><option value="30">30 FPS</option><option value="60" selected>60 FPS</option><option value="120">120 FPS</option></select>
+        </div>
+        <div class="field"><label>Фактическая частота</label><div class="fps-value" id="actualFps">Не измерена</div></div>
+      </div>
+      <div class="cal-status" id="fpsText">Выбери 30, 60 или 120 FPS. Телефон и браузер могут поддерживать не все режимы.</div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title"><strong>Калибровка скорости</strong><span class="hint" id="scaleBadge">Не настроена</span></div>
+      <div class="cal-row">
+        <div class="field"><label for="meters">Реальное расстояние между двумя точками (метры)</label><input id="meters" type="number" min="0.1" max="200" step="0.1" value="5"></div>
+        <button id="calBtn" class="primary" disabled>Задать 2 точки</button>
+      </div>
+      <div class="cal-status" id="calText">Чтобы рассчитывать скорость в км/ч, нажми «Задать 2 точки» и отметь два ориентира с известным расстоянием между ними. До калибровки скорость не показывается.</div>
+    </section>
+
+    <section class="panel mini" id="miniPanel">
+      <div class="panel-title"><strong>Последний бросок</strong><span class="hint" id="miniState">Путь сохранён</span></div>
+      <div class="mini-grid">
+        <canvas id="miniCanvas" width="420" height="180"></canvas>
+        <div class="mini-metrics">
+          <div><span>Пиковая скорость</span><b id="miniPeak">—</b></div>
+          <div><span>Длина пути</span><b id="miniDistance">—</b></div>
+          <div><span>Время</span><b id="miniTime">—</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-title"><strong>Как работает поиск</strong></div>
+      <div class="note"><b>Видимая шайба:</b> приложение ищет небольшой тёмный объект и рисует его фактический след.<br><b>Снег или слепая зона:</b> когда шайба пропадает из кадра, пунктир показывает расчётное продолжение движения и область неопределённости. Это прогноз, а не точное обнаружение.<br><b>Важно:</b> для более точного результата закрепи телефон, снимай площадку целиком, избегай сильного наклона и бликов. Скорость отображается только в км/ч после калибровки по двум точкам с известным расстоянием; до этого вместо неё показывается прочерк.</div>
+    </section>
+    <div class="bottom">Прототип работает локально в браузере. Видео не отправляется на сервер.</div>
+  </main>
+
+<script>
+(() => {
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('view');
+  const ctx = canvas.getContext('2d');
+  const stage = document.getElementById('stage');
+  const empty = document.getElementById('empty');
+  const statusEl = document.getElementById('status');
+  const chip = document.getElementById('overlayChip');
+  const cameraBtn = document.getElementById('cameraBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const calBtn = document.getElementById('calBtn');
+  const metersInput = document.getElementById('meters');
+  const calText = document.getElementById('calText');
+  const fpsSelect = document.getElementById('fpsSelect');
+  const actualFpsEl = document.getElementById('actualFps');
+  const fpsText = document.getElementById('fpsText');
+  const scaleBadge = document.getElementById('scaleBadge');
+  const speedEl = document.getElementById('speed');
+  const peakEl = document.getElementById('peak');
+  const distanceEl = document.getElementById('distance');
+  const miniPanel = document.getElementById('miniPanel');
+  const miniCanvas = document.getElementById('miniCanvas');
+  const miniCtx = miniCanvas.getContext('2d');
+  const proc = document.createElement('canvas');
+  const pctx = proc.getContext('2d', {willReadFrequently:true});
+
+  let stream = null, raf = 0, lastProcess = 0, procW = 480, procH = 270;
+  let pxPerMeter = null, calibrating = false, calibrationPoints = [];
+  let trail = [], lastSeen = null, velocity = {x:0,y:0}, currentSpeed = 0, peakSpeed = 0;
+  let totalDistance = 0, sessionStarted = 0, lastSeenAt = 0, missingSince = 0, stopped = false, stationarySince = 0;
+  let lastFrameTime = 0, frameNo = 0, lastCandidate = null;
+  let frameCallbackId = null, fpsWindowStart = 0, processedFrames = 0, measuredProcessingFps = 0;
+  const DARK_THRESHOLD = 72;
+  const MAX_TRAIL = 1800;
+
+  const fmt = (n, d=1) => Number.isFinite(n) ? n.toFixed(d).replace('.', ',') : '—';
+  const speedKmh = pxps => pxPerMeter ? (pxps / pxPerMeter) * 3.6 : null;
+  const pointDistance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
+
+  function setStatus(text, live=false) { statusEl.textContent=text; statusEl.classList.toggle('live',live); }
+  function updateStats() {
+    const s = speedKmh(currentSpeed);
+    const p = speedKmh(peakSpeed);
+    speedEl.textContent = s == null ? '—' : fmt(s,1);
+    document.getElementById('speedUnit').textContent = 'км/ч';
+    peakEl.textContent = p == null ? '—' : fmt(p,1);
+    document.getElementById('peakUnit').textContent = 'км/ч';
+    distanceEl.textContent = pxPerMeter ? fmt(totalDistance / pxPerMeter,1) : fmt(totalDistance,0);
+    document.getElementById('distanceUnit').textContent = pxPerMeter ? 'м' : 'пикс';
+  }
+
+  function resetTrack() {
+    trail=[]; lastSeen=null; velocity={x:0,y:0}; currentSpeed=0; peakSpeed=0;
+    totalDistance=0; sessionStarted=0; lastSeenAt=0; missingSince=0; stopped=false; stationarySince=0; lastCandidate=null;
+    miniPanel.classList.remove('show');
+    updateStats();
+    drawMini();
+  }
+
+  async function startCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert('Браузер не поддерживает доступ к камере. Открой приложение по HTTPS в современном Chrome.'); return;
+    }
+    try {
+      const requestedFps = Number(fpsSelect.value);
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:requestedFps}},audio:false});
+      video.srcObject = stream;
+      await video.play();
+      procW = Math.min(480, video.videoWidth || 640);
+      procH = Math.round(procW * (video.videoHeight || 360) / (video.videoWidth || 640));
+      proc.width=procW; proc.height=procH;
+      canvas.width=video.videoWidth || 1280; canvas.height=video.videoHeight || 720;
+      stage.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
+      empty.style.display='none';
+      cameraBtn.textContent='■ Выключить камеру';
+      calBtn.disabled=false;
+      updateActualFps();
+      setStatus(`Камера работает · запрос ${requestedFps} FPS`,true);
+      chip.textContent='ПОИСК ШАЙБЫ';
+      resetTrack();
+      lastProcess=0; fpsWindowStart=performance.now(); processedFrames=0;
+      startFrameProcessing();
+      loop();
+    } catch (err) {
+      console.error(err);
+      alert('Не удалось включить камеру. Разреши доступ к камере и проверь, что страница открыта по HTTPS.');
+    }
+  }
+
+  function stopCamera() {
+    cancelAnimationFrame(raf); raf=0;
+    if(frameCallbackId!==null && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(frameCallbackId);
+    frameCallbackId=null;
+    if (stream) stream.getTracks().forEach(t=>t.stop());
+    stream=null; video.srcObject=null;
+    cameraBtn.textContent='▶ Включить камеру';
+    calBtn.disabled=true; calibrating=false; calibrationPoints=[];
+    setStatus('Камера выключена'); chip.textContent='ОЖИДАНИЕ КАМЕРЫ';
+    empty.style.display='flex';
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+  }
+
+  function findDarkBlob(imageData) {
+    const data=imageData.data, w=procW, h=procH, n=w*h;
+    const seen=new Uint8Array(n), queue=new Int32Array(n);
+    let best=null, bestScore=Infinity;
+    for(let i=0;i<n;i++) {
+      if(seen[i]) continue;
+      const k=i*4;
+      const gray=(data[k]*0.299+data[k+1]*0.587+data[k+2]*0.114);
+      if(gray>DARK_THRESHOLD || data[k+3]<200) { seen[i]=1; continue; }
+      let head=0, tail=0, sx=0, sy=0, minX=w, maxX=0, minY=h, maxY=0, sum=0;
+      queue[tail++]=i; seen[i]=1;
+      while(head<tail) {
+        const q=queue[head++], x=q%w, y=(q/w)|0, qi=q*4;
+        sx+=x; sy+=y; sum+=(data[qi]+data[qi+1]+data[qi+2])/3;
+        if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
+        const neighbors=[q-1,q+1,q-w,q+w,q-w-1,q-w+1,q+w-1,q+w+1];
+        for(let z=0;z<8;z++) {
+          const v=neighbors[z]; if(v<0||v>=n||seen[v]) continue;
+          const nx=v%w, ny=(v/w)|0;
+          if(Math.abs(nx-x)>1 || Math.abs(ny-y)>1) continue;
+          const vi=v*4, vg=(data[vi]*.299+data[vi+1]*.587+data[vi+2]*.114);
+          seen[v]=1;
+          if(vg<=DARK_THRESHOLD && data[vi+3]>=200) queue[tail++]=v;
+        }
+      }
+      const area=tail, bw=maxX-minX+1, bh=maxY-minY+1, ratio=bw/bh;
+      if(area<4 || area>130 || ratio<0.45 || ratio>2.2) continue;
+      const fill=area/(bw*bh);
+      if(fill<0.22) continue;
+      const cx=sx/area, cy=sy/area, darkness=sum/area;
+      let score= Math.abs(Math.log(ratio))*7 + Math.abs(area-24)*0.12 + darkness*0.018 - fill*2;
+      if(lastSeen) {
+        const dt=Math.max(.04,(performance.now()-lastSeen.t)/1000);
+        const px=lastSeen.x+velocity.x*dt, py=lastSeen.y+velocity.y*dt;
+        const d=Math.hypot(cx-px,cy-py);
+        score += d*0.9;
+        if(d>Math.max(34,Math.hypot(velocity.x,velocity.y)*dt*2+18)) score+=1000;
+      }
+      if(score<bestScore) { bestScore=score; best={x:cx,y:cy,area,box:{minX,minY,maxX,maxY}}; }
+    }
+    return best;
+  }
+
+  function processFrame(now) {
+    if(!video.videoWidth) return;
+    lastProcess=now;
+    processedFrames++;
+    if(now-fpsWindowStart>=1000) {
+      measuredProcessingFps=processedFrames*1000/(now-fpsWindowStart);
+      processedFrames=0; fpsWindowStart=now;
+      fpsText.textContent=`Запрошено: ${fpsSelect.value} FPS · обработка: ${Math.round(measuredProcessingFps)} кадр/с`;
+    }
+    pctx.drawImage(video,0,0,procW,procH);
+    const frame=pctx.getImageData(0,0,procW,procH);
+    const found=findDarkBlob(frame);
+    const t=now;
+    if(found) acceptDetection(found,t);
+    else handleMissing(t);
+  }
+
+  function acceptDetection(found,t) {
+    const p={x:found.x,y:found.y,t};
+    // Если шайба уже остановилась, не начинаем новый бросок из-за дрожания детектора.
+    if(stopped && lastSeen) {
+      if(pointDistance(p,lastSeen)<5) {
+        lastSeen={...p}; lastSeenAt=t; currentSpeed=0;
+        chip.textContent='ШАЙБА ОСТАНОВИЛАСЬ';
+        setStatus('Бросок завершён');
+        return;
+      }
+      resetTrack();
+    }
+    if(lastSeen) {
+      const dt=Math.max(.025,(t-lastSeen.t)/1000);
+      const dx=p.x-lastSeen.x, dy=p.y-lastSeen.y;
+      const measured={x:dx/dt,y:dy/dt};
+      const raw=Math.hypot(measured.x,measured.y);
+      if(raw<2500) {
+        velocity.x=velocity.x*.48+measured.x*.52;
+        velocity.y=velocity.y*.48+measured.y*.52;
+      }
+      // Небольшое движение центра на месте обычно вызвано шумом видео.
+      if(raw<24) stationarySince=stationarySince || t; else stationarySince=0;
+      currentSpeed=Math.hypot(velocity.x,velocity.y);
+      if(currentSpeed>peakSpeed) peakSpeed=currentSpeed;
+      if(pointDistance(p,lastSeen)>1.2) totalDistance+=pointDistance(p,lastSeen);
+      if(missingSince && t-missingSince>180) {
+        // Соединяем повторно найденную шайбу с последней известной точкой.
+        trail.push({...lastSeen, inferred:true});
+      }
+    } else {
+      if(!sessionStarted) sessionStarted=t;
+      currentSpeed=0; velocity={x:0,y:0};
+      stationarySince=0;
+    }
+    p.inferred=false;
+    trail.push(p);
+    if(trail.length>MAX_TRAIL) trail.splice(0,trail.length-MAX_TRAIL);
+    lastSeen=p; lastSeenAt=t; missingSince=0; stopped=false;
+    chip.textContent='ШАЙБА НАЙДЕНА';
+    setStatus('Шайба отслеживается',true);
+    if(stationarySince && t-stationarySince>1050) {
+      finishTrack(t);
+      chip.textContent='ШАЙБА ОСТАНОВИЛАСЬ';
+    }
+    updateStats();
+  }
+
+  function handleMissing(t) {
+    if(!lastSeen) { chip.textContent='ПОИСК ШАЙБЫ'; return; }
+    if(!missingSince) missingSince=t;
+    const lost=(t-lastSeenAt)/1000;
+    if(lost<1.7) {
+      chip.textContent='ПРИМЕРНОЕ ПОЛОЖЕНИЕ';
+      setStatus('Шайба скрыта — расчёт',false);
+      currentSpeed=Math.hypot(velocity.x,velocity.y);
+    } else {
+      chip.textContent='ШАЙБА НЕ ОБНАРУЖЕНА';
+      if(!stopped) finishTrack(t);
+    }
+    updateStats();
+  }
+
+  function finishTrack(t) {
+    stopped=true;
+    const elapsed=sessionStarted ? (t-sessionStarted)/1000 : 0;
+    document.getElementById('miniPeak').textContent=pxPerMeter ? `${fmt(speedKmh(peakSpeed),1)} км/ч` : '— км/ч (нужна калибровка)';
+    document.getElementById('miniDistance').textContent=pxPerMeter ? `${fmt(totalDistance/pxPerMeter,1)} м` : `${fmt(totalDistance,0)} пикс`;
+    document.getElementById('miniTime').textContent=`${fmt(elapsed,1)} с`;
+    document.getElementById('miniState').textContent='Остановлено / потеряно';
+    miniPanel.classList.add('show');
+    drawMini();
+    currentSpeed=0;
+    setStatus('Бросок завершён');
+  }
+
+  function startFrameProcessing() {
+    if(!stream) return;
+    if(typeof video.requestVideoFrameCallback === 'function') {
+      const onFrame = (now) => {
+        if(!stream) return;
+        processFrame(now);
+        frameCallbackId=video.requestVideoFrameCallback(onFrame);
+      };
+      frameCallbackId=video.requestVideoFrameCallback(onFrame);
+    } else {
+      const fallback = (now) => {
+        if(!stream) return;
+        processFrame(now);
+        frameCallbackId=requestAnimationFrame(fallback);
+      };
+      frameCallbackId=requestAnimationFrame(fallback);
+    }
+  }
+
+  function updateActualFps() {
+    const track=stream?.getVideoTracks?.()[0];
+    const settings=track?.getSettings?.() || {};
+    const actual=settings.frameRate;
+    actualFpsEl.textContent=Number.isFinite(actual) ? `${actual.toFixed(1)} FPS` : 'Браузер не сообщил';
+    fpsText.textContent=`Запрошено: ${fpsSelect.value} FPS · фактически: ${Number.isFinite(actual) ? actual.toFixed(1)+' FPS' : 'неизвестно'}`;
+  }
+
+  async function changeCameraFps() {
+    const requested=Number(fpsSelect.value);
+    if(!stream) { fpsText.textContent=`При включении камеры будет запрошено ${requested} FPS.`; return; }
+    const track=stream.getVideoTracks()[0];
+    try {
+      await track.applyConstraints({frameRate:{ideal:requested}});
+      updateActualFps();
+      const actual=track.getSettings?.().frameRate;
+      setStatus(`Запрос ${requested} FPS · фактически ${Number.isFinite(actual)?actual.toFixed(1):'?'} FPS`,true);
+    } catch(err) {
+      updateActualFps();
+      fpsText.textContent=`Камера не приняла запрос ${requested} FPS. Продолжаем с доступной частотой.`;
+    }
+  }
+
+  function loop(now=performance.now()) {
+    if(!stream) return;
+    ctx.drawImage(video,0,0,canvas.width,canvas.height);
+    drawOverlay(now);
+    raf=requestAnimationFrame(loop);
+  }
+
+  function drawOverlay(now) {
+    const sx=canvas.width/procW, sy=canvas.height/procH;
+    if(trail.length>1) {
+      ctx.save(); ctx.lineWidth=Math.max(3,canvas.width/420); ctx.lineCap='round'; ctx.lineJoin='round';
+      ctx.strokeStyle='#53d7ed'; ctx.shadowColor='#53d7ed'; ctx.shadowBlur=10;
+      ctx.beginPath();
+      trail.forEach((p,i)=>{ const x=p.x*sx,y=p.y*sy; if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y); });
+      ctx.stroke(); ctx.restore();
+    }
+    if(lastSeen && !stopped) {
+      const age=(now-lastSeenAt)/1000;
+      if(age<1.7 && age>.10) {
+        const px=lastSeen.x+velocity.x*age, py=lastSeen.y+velocity.y*age;
+        const x=px*sx,y=py*sy;
+        ctx.save();
+        ctx.setLineDash([10,8]); ctx.lineWidth=3; ctx.strokeStyle='#ffc16b';
+        ctx.beginPath(); ctx.moveTo(lastSeen.x*sx,lastSeen.y*sy); ctx.lineTo(x,y); ctx.stroke();
+        const radius=(12+age*26)*Math.max(sx,sy);
+        ctx.setLineDash([]); ctx.fillStyle='#ffc16b22'; ctx.strokeStyle='#ffc16b'; ctx.lineWidth=2;
+        ctx.beginPath(); ctx.arc(x,y,radius,0,Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle='#fff1d4'; ctx.font=`600 ${Math.max(13,canvas.width/65)}px system-ui`;
+        ctx.fillText('примерно',Math.min(canvas.width-90,x+12),Math.max(20,y-12));
+        ctx.restore();
+      }
+    }
+    if(lastSeen && !stopped && now-lastSeenAt<500) {
+      ctx.save(); ctx.fillStyle='#53d7ed'; ctx.strokeStyle='#e8fbff'; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(lastSeen.x*sx,lastSeen.y*sy,Math.max(6,canvas.width/120),0,Math.PI*2); ctx.fill(); ctx.stroke(); ctx.restore();
+    }
+    if(calibrating && calibrationPoints.length) {
+      ctx.save(); ctx.strokeStyle='#68e0ad'; ctx.fillStyle='#68e0ad'; ctx.lineWidth=3;
+      calibrationPoints.forEach((p,i)=>{ctx.beginPath();ctx.arc(p.x*sx,p.y*sy,9,0,Math.PI*2);ctx.fill();ctx.fillStyle='#06131d';ctx.font='bold 12px system-ui';ctx.fillText(String(i+1),p.x*sx-4,p.y*sy+4);ctx.fillStyle='#68e0ad';});
+      if(calibrationPoints.length===2){ctx.beginPath();ctx.moveTo(calibrationPoints[0].x*sx,calibrationPoints[0].y*sy);ctx.lineTo(calibrationPoints[1].x*sx,calibrationPoints[1].y*sy);ctx.stroke();}
+      ctx.restore();
+    }
+  }
+
+  function drawMini() {
+    const w=miniCanvas.width,h=miniCanvas.height;
+    miniCtx.clearRect(0,0,w,h); miniCtx.fillStyle='#091522'; miniCtx.fillRect(0,0,w,h);
+    if(trail.length<2) { miniCtx.fillStyle='#8197ac';miniCtx.font='14px system-ui';miniCtx.fillText('Путь появится после броска',18,92);return; }
+    const xs=trail.map(p=>p.x),ys=trail.map(p=>p.y);
+    const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+    const spanX=Math.max(1,maxX-minX),spanY=Math.max(1,maxY-minY),pad=20;
+    const scale=Math.min((w-2*pad)/spanX,(h-2*pad)/spanY);
+    const ox=(w-spanX*scale)/2,oy=(h-spanY*scale)/2;
+    miniCtx.strokeStyle='#53d7ed';miniCtx.lineWidth=4;miniCtx.lineCap='round';miniCtx.lineJoin='round';miniCtx.beginPath();
+    trail.forEach((p,i)=>{const x=ox+(p.x-minX)*scale,y=oy+(p.y-minY)*scale;if(i===0)miniCtx.moveTo(x,y);else miniCtx.lineTo(x,y);});miniCtx.stroke();
+    const first=trail[0],last=trail[trail.length-1];
+    miniCtx.fillStyle='#68e0ad';miniCtx.beginPath();miniCtx.arc(ox+(first.x-minX)*scale,oy+(first.y-minY)*scale,6,0,Math.PI*2);miniCtx.fill();
+    miniCtx.fillStyle='#ffc16b';miniCtx.beginPath();miniCtx.arc(ox+(last.x-minX)*scale,oy+(last.y-minY)*scale,6,0,Math.PI*2);miniCtx.fill();
+  }
+
+  calBtn.addEventListener('click',()=>{
+    if(!stream) return;
+    const m=Number(metersInput.value);
+    if(!Number.isFinite(m)||m<=0) { alert('Введи корректное расстояние в метрах.'); return; }
+    calibrating=true; calibrationPoints=[];
+    calBtn.textContent='Отметь 2 точки…';
+    calText.textContent='Нажми на изображении сначала первую, затем вторую точку. Расстояние между ними должно быть известно.';
+  });
+
+  canvas.addEventListener('click',e=>{
+    if(!calibrating) return;
+    const r=canvas.getBoundingClientRect();
+    const x=(e.clientX-r.left)/r.width*procW;
+    const y=(e.clientY-r.top)/r.height*procH;
+    calibrationPoints.push({x,y});
+    if(calibrationPoints.length===1) calText.textContent='Первая точка отмечена. Теперь нажми на вторую.';
+    if(calibrationPoints.length===2) {
+      const d=pointDistance(calibrationPoints[0],calibrationPoints[1]);
+      const m=Number(metersInput.value);
+      if(d<8) { calibrationPoints=[];calText.textContent='Точки слишком близко. Повтори калибровку.';return; }
+      pxPerMeter=d/m; calibrating=false; calBtn.textContent='Перекалибровать';
+      scaleBadge.textContent=`${fmt(pxPerMeter,1)} пикс/м`;
+      calText.textContent=`Масштаб задан: ${fmt(m,1)} м между выбранными точками. Для точности выбирай точки на поверхности льда в той же зоне, где движется шайба.`;
+      updateStats();
+    }
+  });
+
+  cameraBtn.addEventListener('click',()=>stream?stopCamera():startCamera());
+  fpsSelect.addEventListener('change',changeCameraFps);
+  clearBtn.addEventListener('click',()=>{resetTrack();if(stream)setStatus('Путь очищен',true);});
+
+  drawMini();
+  if('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  }
+})();
+</script>
+</body>
+</html>
